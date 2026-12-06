@@ -104,6 +104,17 @@ After dragging **Arena DJ Soundboard.app** into **Applications**:
 * Uploaded tracks, cue points, and database settings are stored persistently in `~/Library/Application Support/Arena DJ Soundboard/`.
 * Built-in GitHub 1-click updates continue to work without modifying the signed `.app` bundle.
 
+### Build & Install as a Standalone Windows Installer (`.exe` / Portable `.zip`)
+
+You can build a self-contained 64-bit Windows installer (`Setup.exe`) and portable archive (`Portable.zip`) featuring a native Windows System-Tray app (`ArenaDJSoundboard.exe`), embedded Python + NumPy, and bundled `ffmpeg`/`ffprobe`/`ffplay` (nothing needs to be pre-installed on the target Windows PC):
+
+```powershell
+.\build_windows.ps1 -Version 1.0.0
+```
+
+* Or trigger the **Build Windows Installer** workflow directly in GitHub Actions to build `Arena-DJ-Soundboard-1.0.0-win64-Setup.exe` and `Portable.zip` without a local Windows machine.
+* After installation, **Arena DJ Soundboard** runs in the Windows System Tray (bottom right near the clock), opens `http://localhost:8080` automatically, and stores all tracks, cue points, and database settings persistently in `%LOCALAPPDATA%\Arena DJ Soundboard\`.
+
 On first startup, the server initializes its SQLite database, prints the local URL, the protected Wi-Fi URL, a secret iPad magic link, and an initial 6-digit PIN:
 
 1. Open `http://localhost:8080` on the host computer.

@@ -1,0 +1,56 @@
+name: Build Windows Installer (.exe & Portable .zip)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version (e.g. 1.0.0)"
+        required: false
+        default: "1.0.0"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Determine package version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ inputs.version }}" -ne "") {
+            $v = "${{ inputs.version }}"
+          } elseif ("${{ github.ref_type }}" -eq "tag") {
+            $v = "${{ github.ref_name }}" -replace '^v', ''
+          } else {
+            $v = "1.0.0"
+          }
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Setup Python (for resolving NumPy wheel)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build & verify standalone Windows packages
+        shell: pwsh
+        run: |
+          .\build_windows.ps1 -Version "${{ steps.ver.outputs.version }}"
+
+      - name: Upload Windows Installer & Portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Arena-DJ-Soundboard-${{ steps.ver.outputs.version }}-win64
+          path: |
+            dist/Arena-DJ-Soundboard-*-win64-Setup.exe
+            dist/Arena-DJ-Soundboard-*-win64-Portable.zip
+          retention-days: 30

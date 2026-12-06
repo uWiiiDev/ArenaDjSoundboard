@@ -12,11 +12,13 @@ data/
 *.flac
 *.aac
 
-# Backup exports & built Debian / macOS packages
+# Backup exports & built Debian / macOS / Windows packages
 arena_dj_backup*.json
 dist/
+.build_cache/
 *.deb
 *.dmg
+*.exe
 
 # Python cache & virtual environments
 __pycache__/

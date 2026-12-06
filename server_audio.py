@@ -10,12 +10,19 @@ from pathlib import Path
 import random
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from typing import Callable
 import wave
 
 import numpy as np
+
+_WIN_SUBPROC_KWARGS = (
+    {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if sys.platform == "win32"
+    else {}
+)
 
 SAMPLE_RATE = 48000
 CHANNELS = 2
@@ -308,6 +315,7 @@ class _DeckStream:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             bufsize=BYTES_PER_CHUNK * 4,
+            **_WIN_SUBPROC_KWARGS,
         )
 
     def set_fade(
@@ -711,6 +719,7 @@ class ServerAudioEngine:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 bufsize=BYTES_PER_CHUNK * 2,
+                **_WIN_SUBPROC_KWARGS,
             )
         except Exception as e:
             print(f"Hinweis Server-Audio-Ausgabe: {e}")

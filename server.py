@@ -36,8 +36,26 @@ from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
 from qr_svg import generate_qr_svg
 from server_audio import ServerAudioEngine
+
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        if _stream and hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+_WIN_SUBPROC_KWARGS = (
+    {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+    if sys.platform == "win32"
+    else {}
+)
 
 SESSION_COOKIE_NAME = "arena_dj_session"
 SESSION_MAX_AGE = 30 * 24 * 3600  # 30 Tage gültig auf dem iPad/Handy
@@ -96,6 +114,7 @@ def _resolve_data_dir() -> Path:
     """
     Nutzt im Entwicklungs-/Git-Ordner weiterhin ./data,
     bei einer macOS-.app-Installation ~/Library/Application Support/Arena DJ Soundboard,
+    bei einer Windows-Installation %LOCALAPPDATA%\\Arena DJ Soundboard,
     und bei einer Linux System-/DEB-Installation (/usr/share/...) automatisch
     ~/.local/share/arena-dj-soundboard, damit Lieder & SQLite-Datenbank
     dauerhaft im Benutzerordner gespeichert bleiben.
@@ -108,14 +127,23 @@ def _resolve_data_dir() -> Path:
         any(part.endswith(".app") for part in BASE_DIR.parts)
         or str(BASE_DIR).startswith("/Applications/")
     )
+    in_windows_pkg = sys.platform == "win32" and (
+        (BASE_DIR / "BUILD_INFO.json").is_file()
+        and not (BASE_DIR / ".git").exists()
+    )
     if (
         in_macos_app
+        or in_windows_pkg
         or str(BASE_DIR).startswith(("/usr/", "/opt/"))
         or "app_override" in BASE_DIR.parts
         or not os.access(BASE_DIR, os.W_OK)
     ):
         if sys.platform == "darwin":
             return (Path.home() / "Library" / "Application Support" / "Arena DJ Soundboard").resolve()
+        if sys.platform == "win32":
+            local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+            base_win = Path(local_app_data) if local_app_data else (Path.home() / "AppData" / "Local")
+            return (base_win / "Arena DJ Soundboard").resolve()
         xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
         base_user = Path(xdg_data).expanduser() if xdg_data else (Path.home() / ".local" / "share")
         return (base_user / "arena-dj-soundboard").resolve()
@@ -152,6 +180,7 @@ def _run_git(args: list[str], timeout: int = 12) -> subprocess.CompletedProcess:
         text=True,
         timeout=timeout,
         env=env,
+        **_WIN_SUBPROC_KWARGS,
     )
 
 
@@ -510,6 +539,7 @@ def compute_audio_info_and_peaks(filepath: Path, num_peaks: int = 180) -> tuple[
             capture_output=True,
             text=True,
             timeout=10,
+            **_WIN_SUBPROC_KWARGS,
         )
         if probe.returncode == 0 and probe.stdout.strip():
             duration = round(float(probe.stdout.strip()), 2)
@@ -532,6 +562,7 @@ def compute_audio_info_and_peaks(filepath: Path, num_peaks: int = 180) -> tuple[
             ],
             capture_output=True,
             timeout=20,
+            **_WIN_SUBPROC_KWARGS,
         )
         raw = proc.stdout
         total_samples = len(raw) // 2
@@ -583,6 +614,7 @@ def compute_auto_gain_volume(filepath: Path) -> float:
             ],
             capture_output=True,
             timeout=20,
+            **_WIN_SUBPROC_KWARGS,
         )
         raw = proc.stdout
         total_samples = len(raw) // 2
@@ -650,6 +682,7 @@ def compute_audio_bpm(filepath: Path) -> int:
             ],
             capture_output=True,
             timeout=20,
+            **_WIN_SUBPROC_KWARGS,
         )
         raw = proc.stdout
         total_samples = len(raw) // 2
@@ -738,6 +771,7 @@ def detect_track_auto_cues(filepath: Path, duration: float) -> list[dict]:
             ],
             capture_output=True,
             timeout=20,
+            **_WIN_SUBPROC_KWARGS,
         )
         raw = proc.stdout
         total_samples = len(raw) // 2
@@ -865,6 +899,7 @@ def trim_track_silence_file(filepath: Path) -> tuple[bool, float, float]:
             ],
             capture_output=True,
             timeout=25,
+            **_WIN_SUBPROC_KWARGS,
         )
         raw = proc.stdout
         total_samples = len(raw) // 2
@@ -919,7 +954,7 @@ def trim_track_silence_file(filepath: Path) -> tuple[bool, float, float]:
             cmd += ["-to", f"{eff_end:.3f}"]
         cmd += ["-i", str(filepath), "-c", "copy", str(tmp_path)]
 
-        res = subprocess.run(cmd, capture_output=True, timeout=25)
+        res = subprocess.run(cmd, capture_output=True, timeout=25, **_WIN_SUBPROC_KWARGS)
         if res.returncode == 0 and tmp_path.is_file() and tmp_path.stat().st_size > 4096:
             tmp_path.replace(filepath)
             return True, round(rem_start, 2), round(rem_end, 2)
@@ -932,7 +967,7 @@ def trim_track_silence_file(filepath: Path) -> tuple[bool, float, float]:
 
 
 _LEGACY_TOOL_BASE = Path.home() / ".local" / "share" / "arena-dj-soundboard"
-_TOOL_BASE = DATA_DIR if sys.platform == "darwin" else _LEGACY_TOOL_BASE
+_TOOL_BASE = DATA_DIR if sys.platform in ("darwin", "win32") else _LEGACY_TOOL_BASE
 SPOTDL_VENV_DIR = _TOOL_BASE / "spotdl-venv"
 YTDLP_STANDALONE_PATH = _TOOL_BASE / "bin" / "yt-dlp"
 SPOTDL_LOCK = threading.Lock()
@@ -1122,6 +1157,7 @@ def extract_mp3_metadata(filepath: Path) -> tuple[str, str]:
             capture_output=True,
             text=True,
             timeout=8,
+            **_WIN_SUBPROC_KWARGS,
         )
         if probe.returncode == 0 and probe.stdout.strip():
             info = json.loads(probe.stdout)
@@ -1357,6 +1393,7 @@ def start_spotdl_download_job(raw_query: str, category_id: str, fallback_categor
                     stderr=subprocess.STDOUT,
                     text=True,
                     bufsize=1,
+                    **_WIN_SUBPROC_KWARGS,
                 )
                 with SPOTDL_LOCK:
                     SPOTDL_PROC = proc
@@ -1556,6 +1593,7 @@ def generate_demo_audio_files():
                     ],
                     check=True,
                     timeout=15,
+                    **_WIN_SUBPROC_KWARGS,
                 )
             except Exception as e:
                 print(f"Konnte Demo-Audio nicht erstellen ({demo['filename']}): {e}")
@@ -3377,6 +3415,7 @@ class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
                 ],
                 capture_output=True,
                 timeout=20,
+                **_WIN_SUBPROC_KWARGS,
             )
             if proc.returncode != 0 or not wav_out.is_file():
                 return self.send_json({"error": "Konnte Audio-Datei nicht in Jingle-WAV umwandeln."}, 400)
@@ -3456,6 +3495,14 @@ class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
                     server_ref.server_close()
                 except Exception:
                     pass
+                if sys.platform == "win32":
+                    if os.environ.get("ARENA_DJ_MANAGED_RESTART") == "1":
+                        os._exit(42)
+                    subprocess.Popen(
+                        [sys.executable, target_script, *sys.argv[1:]],
+                        **_WIN_SUBPROC_KWARGS,
+                    )
+                    os._exit(0)
                 os.execv(sys.executable, [sys.executable, target_script, *sys.argv[1:]])
 
             threading.Thread(target=_restart_process, daemon=True).start()
