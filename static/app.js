@@ -111,6 +111,8 @@ const state = {
   playLockEnabled: localStorage.getItem("arena_dj_play_lock") === "1",
   pendingForcePlay: null,
   queueTrackIds: [],
+  isDraggingQueue: false,
+  lastRenderedQueueSig: "",
   playedTrackIds: new Set(),
   playbackSpeed: 1.0,
   isDraggingSpeed: false,
@@ -500,11 +502,53 @@ function toggleQueueTrack(trackId) {
 
 function clearQueueTracks() {
   state.queueTrackIds = [];
+  state.lastRenderedQueueSig = "";
   if (isServerMode()) {
     sendServerCommand({ action: "queue_clear" });
   }
   renderSoundboard();
   updatePlayerUI();
+}
+
+function reorderQueueTracks(newTrackIds) {
+  const seen = new Set();
+  const cleaned = [];
+  for (const rawId of newTrackIds || []) {
+    const tid = Number(rawId);
+    if (tid > 0 && !seen.has(tid)) {
+      seen.add(tid);
+      cleaned.push(tid);
+    }
+  }
+  state.queueTrackIds = cleaned;
+  state.lastRenderedQueueSig = "";
+  if (isServerMode()) {
+    sendServerCommand({ action: "queue_reorder", track_ids: cleaned });
+  }
+  renderSoundboard();
+  updatePlayerUI();
+}
+
+function moveQueueTrack(trackId, delta) {
+  const tid = Number(trackId);
+  const idx = state.queueTrackIds.indexOf(tid);
+  if (idx < 0) return;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= state.queueTrackIds.length) return;
+  const next = state.queueTrackIds.slice();
+  const [item] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, item);
+  reorderQueueTracks(next);
+}
+
+function prioritizeQueueTrack(trackId) {
+  const tid = Number(trackId);
+  const idx = state.queueTrackIds.indexOf(tid);
+  if (idx <= 0) return;
+  const next = state.queueTrackIds.slice();
+  const [item] = next.splice(idx, 1);
+  next.unshift(item);
+  reorderQueueTracks(next);
 }
 
 function togglePlayedTrack(trackId) {
@@ -1291,7 +1335,7 @@ function applyServerPlayerStatus(ps) {
   state.serverEffectivePct = Number(ps.effective_volume_pct ?? 85);
   state.serverNextTrackId = ps.next_track_id ? Number(ps.next_track_id) : null;
   state.activeSfxId = ps.active_sfx || null;
-  if (Array.isArray(ps.queue_track_ids)) {
+  if (!state.isDraggingQueue && Array.isArray(ps.queue_track_ids)) {
     state.queueTrackIds = ps.queue_track_ids.map((id) => Number(id));
   }
   if (Array.isArray(ps.played_track_ids)) {
@@ -3027,35 +3071,83 @@ function updatePlayerUI() {
   if (queueBox && queueTitle && queueList) {
     if (validQueueTracks.length === 0) {
       queueBox.classList.add("hidden");
+      if (state.lastRenderedQueueSig !== "") {
+        queueList.innerHTML = "";
+        state.lastRenderedQueueSig = "";
+      }
     } else {
       queueBox.classList.remove("hidden");
       queueTitle.textContent = t("queue_header_fmt", { count: validQueueTracks.length });
-      queueList.innerHTML = validQueueTracks
-        .map(
-          (tr, idx) => `
-          <div class="deck-queue-item">
-            <span class="deck-queue-item-title" data-play-queued="${tr.id}">#${idx + 1} ${escapeHtml(
-            tr.title
-          )}</span>
-            <button type="button" class="deck-queue-item-remove" data-rm-queued="${
-              tr.id
-            }" title="Aus Warteschlange entfernen">✕</button>
+      const queueSig =
+        validQueueTracks.map((tr) => `${tr.id}:${tr.title}`).join("|") + "::" + getLang();
+
+      if (!state.isDraggingQueue && queueSig !== state.lastRenderedQueueSig) {
+        state.lastRenderedQueueSig = queueSig;
+        const lastIdx = validQueueTracks.length - 1;
+        queueList.innerHTML = validQueueTracks
+          .map(
+            (tr, idx) => `
+          <div class="deck-queue-item ${idx === 0 ? "is-next" : ""}" data-queue-id="${tr.id}">
+            <span class="deck-queue-drag-handle" title="${escapeHtml(
+              t("queue_drag_hint")
+            )}" aria-label="${escapeHtml(t("queue_drag_hint"))}">⋮⋮</span>
+            <span class="deck-queue-pos ${idx === 0 ? "is-first" : ""}">#${idx + 1}</span>
+            <span class="deck-queue-item-title" data-play-queued="${tr.id}" title="${escapeHtml(
+              tr.title
+            )}">${escapeHtml(tr.title)}</span>
+            <span class="deck-queue-actions">
+              <button type="button" class="deck-queue-btn deck-queue-btn-top" data-top-queued="${
+                tr.id
+              }" title="${escapeHtml(t("queue_move_top"))}" ${idx === 0 ? "disabled" : ""}>⤒</button>
+              <button type="button" class="deck-queue-btn" data-up-queued="${
+                tr.id
+              }" title="${escapeHtml(t("queue_move_up"))}" ${idx === 0 ? "disabled" : ""}>▲</button>
+              <button type="button" class="deck-queue-btn" data-down-queued="${
+                tr.id
+              }" title="${escapeHtml(t("queue_move_down"))}" ${
+              idx === lastIdx ? "disabled" : ""
+            }>▼</button>
+              <button type="button" class="deck-queue-btn deck-queue-item-remove" data-rm-queued="${
+                tr.id
+              }" title="${escapeHtml(t("queue_remove_title"))}">✕</button>
+            </span>
           </div>
         `
-        )
-        .join("");
+          )
+          .join("");
 
-      queueList.querySelectorAll("[data-play-queued]").forEach((el) => {
-        el.addEventListener("click", () => {
-          const tr = state.tracks.find((item) => item.id === Number(el.dataset.playQueued));
-          if (tr) triggerTrackCue(tr, null, { forceOverride: true });
+        queueList.querySelectorAll("[data-play-queued]").forEach((el) => {
+          el.addEventListener("click", () => {
+            const tr = state.tracks.find((item) => item.id === Number(el.dataset.playQueued));
+            if (tr) triggerTrackCue(tr, null, { forceOverride: true });
+          });
         });
-      });
-      queueList.querySelectorAll("[data-rm-queued]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          toggleQueueTrack(Number(btn.dataset.rmQueued));
+        queueList.querySelectorAll("[data-top-queued]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            prioritizeQueueTrack(Number(btn.dataset.topQueued));
+          });
         });
-      });
+        queueList.querySelectorAll("[data-up-queued]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            moveQueueTrack(Number(btn.dataset.upQueued), -1);
+          });
+        });
+        queueList.querySelectorAll("[data-down-queued]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            moveQueueTrack(Number(btn.dataset.downQueued), 1);
+          });
+        });
+        queueList.querySelectorAll("[data-rm-queued]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleQueueTrack(Number(btn.dataset.rmQueued));
+          });
+        });
+        initQueueDragAndDrop(queueList);
+      }
     }
   }
 }
@@ -5988,5 +6080,152 @@ function initDeckWidgetDragAndDrop(container) {
 
     handle.addEventListener("pointerup", finishWidgetDrag);
     handle.addEventListener("pointercancel", finishWidgetDrag);
+  });
+}
+
+function initQueueDragAndDrop(listEl) {
+  if (!listEl) return;
+
+  let draggedItem = null;
+  let pointerId = null;
+  let startClientY = 0;
+  let layoutAnchorTop = 0;
+
+  function refreshLiveNumbers() {
+    const items = Array.from(listEl.querySelectorAll(":scope > .deck-queue-item"));
+    items.forEach((el, i) => {
+      el.classList.toggle("is-next", i === 0);
+      const posEl = el.querySelector(".deck-queue-pos");
+      if (posEl) {
+        posEl.textContent = `#${i + 1}`;
+        posEl.classList.toggle("is-first", i === 0);
+      }
+    });
+  }
+
+  listEl.querySelectorAll(".deck-queue-drag-handle").forEach((handle) => {
+    handle.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const item = handle.closest(".deck-queue-item");
+      if (!item) return;
+
+      draggedItem = item;
+      pointerId = e.pointerId;
+      startClientY = e.clientY;
+      layoutAnchorTop = item.getBoundingClientRect().top;
+      state.isDraggingQueue = true;
+
+      item.style.transition = "none";
+      item.classList.add("is-dragging-queue");
+      try {
+        handle.setPointerCapture(pointerId);
+      } catch (_) {}
+    });
+
+    handle.addEventListener("pointermove", (e) => {
+      if (!draggedItem || e.pointerId !== pointerId) return;
+
+      let dy = e.clientY - startClientY;
+      draggedItem.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
+
+      const draggedRect = draggedItem.getBoundingClientRect();
+      const draggedCenterY = draggedRect.top + draggedRect.height / 2;
+
+      const items = Array.from(listEl.querySelectorAll(":scope > .deck-queue-item"));
+      const curIdx = items.indexOf(draggedItem);
+      if (curIdx === -1) return;
+
+      let swapTarget = null;
+      let insertBeforeNode = null;
+
+      if (curIdx > 0) {
+        const prev = items[curIdx - 1];
+        const prevRect = prev.getBoundingClientRect();
+        if (draggedCenterY < prevRect.top + prevRect.height * 0.55) {
+          swapTarget = prev;
+          insertBeforeNode = prev;
+        }
+      }
+
+      if (!swapTarget && curIdx < items.length - 1) {
+        const next = items[curIdx + 1];
+        const nextRect = next.getBoundingClientRect();
+        if (draggedCenterY > nextRect.top + nextRect.height * 0.45) {
+          swapTarget = next;
+          insertBeforeNode = next.nextSibling;
+        }
+      }
+
+      if (swapTarget) {
+        const oldPositions = new Map();
+        items.forEach((el) => {
+          if (el !== draggedItem) {
+            oldPositions.set(el, el.getBoundingClientRect().top);
+          }
+        });
+
+        draggedItem.style.transform = "none";
+        listEl.insertBefore(draggedItem, insertBeforeNode);
+        refreshLiveNumbers();
+
+        const newAnchorTop = draggedItem.getBoundingClientRect().top;
+        startClientY += newAnchorTop - layoutAnchorTop;
+        layoutAnchorTop = newAnchorTop;
+
+        dy = e.clientY - startClientY;
+        draggedItem.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
+
+        oldPositions.forEach((oldTop, el) => {
+          const newTop = el.getBoundingClientRect().top;
+          const invertY = oldTop - newTop;
+          if (Math.abs(invertY) > 0.5) {
+            el.style.transition = "none";
+            el.style.transform = `translate3d(0, ${invertY}px, 0)`;
+            requestAnimationFrame(() => {
+              el.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+              el.style.transform = "";
+            });
+          }
+        });
+      }
+    });
+
+    function finishQueueDrag(e) {
+      if (!draggedItem || e.pointerId !== pointerId) return;
+      const item = draggedItem;
+      draggedItem = null;
+
+      try {
+        handle.releasePointerCapture(pointerId);
+      } catch (_) {}
+      pointerId = null;
+
+      item.style.transition = "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)";
+      item.style.transform = "";
+      item.classList.remove("is-dragging-queue");
+      state.isDraggingQueue = false;
+
+      const newOrder = Array.from(listEl.querySelectorAll(":scope > .deck-queue-item"))
+        .map((el) => Number(el.dataset.queueId))
+        .filter((id) => id > 0);
+
+      const prevOrder = (state.queueTrackIds || []).join(",");
+      if (newOrder.join(",") !== prevOrder) {
+        reorderQueueTracks(newOrder);
+      } else {
+        state.lastRenderedQueueSig = "";
+        updatePlayerUI();
+      }
+    }
+
+    handle.addEventListener("pointerup", finishQueueDrag);
+    handle.addEventListener("pointercancel", finishQueueDrag);
   });
 }

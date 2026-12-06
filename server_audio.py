@@ -568,6 +568,20 @@ class ServerAudioEngine:
         with self.lock:
             self.queue_track_ids.clear()
 
+    def queue_reorder(self, track_ids: list):
+        with self.lock:
+            seen: set[int] = set()
+            cleaned: list[int] = []
+            for raw_id in track_ids:
+                try:
+                    tid = int(raw_id)
+                except (TypeError, ValueError):
+                    continue
+                if tid > 0 and tid not in seen:
+                    seen.add(tid)
+                    cleaned.append(tid)
+            self.queue_track_ids = cleaned
+
     def trigger_sfx(self, sfx_id: str, duck_music: bool = True):
         with self.lock:
             buf = self.sfx_buffers.get(str(sfx_id))

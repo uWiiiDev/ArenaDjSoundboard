@@ -3699,23 +3699,76 @@ body[data-theme="studio"] .btn-prelisten-toggle.active {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: 110px;
+  max-height: 185px;
   overflow-y: auto;
 }
 
 .deck-queue-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 3px 7px;
-  border-radius: 6px;
-  background: rgba(0, 0, 0, 0.22);
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid transparent;
   font-size: 0.76rem;
   color: var(--text-primary);
+  position: relative;
+  user-select: none;
+}
+
+.deck-queue-item.is-next {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.deck-queue-item.is-dragging-queue {
+  z-index: 20;
+  background: rgba(14, 165, 233, 0.26);
+  border-color: rgba(125, 211, 252, 0.75);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.deck-queue-drag-handle {
+  flex: 0 0 auto;
+  cursor: grab;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  line-height: 1;
+  padding: 2px 3px;
+  letter-spacing: -1px;
+  touch-action: none;
+}
+
+.deck-queue-drag-handle:hover {
+  color: #bae6fd;
+}
+
+.deck-queue-item.is-dragging-queue .deck-queue-drag-handle {
+  cursor: grabbing;
+  color: #e0f2fe;
+}
+
+.deck-queue-pos {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  min-width: 22px;
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.deck-queue-pos.is-first {
+  color: #082f49;
+  background: #38bdf8;
 }
 
 .deck-queue-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3726,17 +3779,55 @@ body[data-theme="studio"] .btn-prelisten-toggle.active {
   color: #7dd3fc;
 }
 
-.deck-queue-item-remove {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 0.76rem;
-  padding: 0 3px;
+.deck-queue-actions {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
-.deck-queue-item-remove:hover {
-  color: #f87171;
+.deck-queue-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-secondary);
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.66rem;
+  line-height: 1;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.deck-queue-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #e0f2fe;
+}
+
+.deck-queue-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.deck-queue-btn-top:hover:not(:disabled) {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.deck-queue-item-remove {
+  color: var(--text-muted);
+}
+
+.deck-queue-item-remove:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.22);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
 }
 
 .speed-control-bar {

@@ -3301,6 +3301,10 @@ class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
             PLAYER_ENGINE.queue_remove(int(data.get("track_id", 0)))
         elif action == "queue_clear":
             PLAYER_ENGINE.queue_clear()
+        elif action == "queue_reorder":
+            raw_ids = data.get("track_ids")
+            if isinstance(raw_ids, list):
+                PLAYER_ENGINE.queue_reorder(raw_ids)
         elif action == "toggle_played":
             tid = int(data.get("track_id", 0))
             with PLAYER_ENGINE.lock:
