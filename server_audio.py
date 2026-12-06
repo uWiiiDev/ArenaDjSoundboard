@@ -495,6 +495,7 @@ class ServerAudioEngine:
             self._spec_bin_slices.append((lo, hi, float(tilt)))
 
         self.output_proc: subprocess.Popen | None = None
+        self._output_backend: str | None = None
         self.audio_available = bool(
             shutil.which("ffmpeg")
             and (shutil.which("pw-play") or shutil.which("aplay") or shutil.which("ffplay"))
@@ -632,6 +633,7 @@ class ServerAudioEngine:
 
     def _open_output_sink(self) -> subprocess.Popen | None:
         if shutil.which("pw-play"):
+            self._output_backend = "pw-play"
             cmd = [
                 "pw-play",
                 "--raw",
@@ -646,6 +648,7 @@ class ServerAudioEngine:
                 "-",
             ]
         elif shutil.which("aplay"):
+            self._output_backend = "aplay"
             cmd = [
                 "aplay",
                 "-q",
@@ -658,22 +661,33 @@ class ServerAudioEngine:
                 "-",
             ]
         elif shutil.which("ffplay"):
+            self._output_backend = "ffplay"
+            ch_layout = "stereo" if CHANNELS == 2 else "mono"
             cmd = [
                 "ffplay",
                 "-nodisp",
                 "-autoexit",
                 "-loglevel",
                 "quiet",
+                "-fflags",
+                "nobuffer",
+                "-flags",
+                "low_delay",
+                "-probesize",
+                "32",
+                "-analyzeduration",
+                "0",
                 "-f",
                 "s16le",
-                "-ac",
-                str(CHANNELS),
-                "-ar",
+                "-ch_layout",
+                ch_layout,
+                "-sample_rate",
                 str(SAMPLE_RATE),
                 "-i",
                 "pipe:0",
             ]
         else:
+            self._output_backend = None
             return None
 
         try:
@@ -1087,6 +1101,7 @@ class ServerAudioEngine:
         return out_stereo.reshape(-1)
 
     def _mixer_loop(self):
+        next_pace_ts: float | None = None
         while self._running:
             pcm_bytes: bytes | None = None
 
@@ -1157,12 +1172,14 @@ class ServerAudioEngine:
                     pcm_bytes = mixed.astype(np.int16).tobytes()
 
             if pcm_bytes is None:
+                next_pace_ts = None
                 time.sleep(0.04)
                 continue
 
             if self.output_proc is None or self.output_proc.poll() is not None:
                 self._close_output_sink()
                 self.output_proc = self._open_output_sink()
+                next_pace_ts = None
 
             if self.output_proc and self.output_proc.stdin:
                 try:
@@ -1170,9 +1187,24 @@ class ServerAudioEngine:
                     self.output_proc.stdin.flush()
                 except Exception:
                     self._close_output_sink()
+                    next_pace_ts = None
                     time.sleep(CHUNK_SEC)
+                    continue
+
+                if self._output_backend == "ffplay":
+                    now = time.monotonic()
+                    if next_pace_ts is None:
+                        next_pace_ts = now + CHUNK_SEC
+                    else:
+                        next_pace_ts += CHUNK_SEC
+                        delay = next_pace_ts - now
+                        if delay > 0:
+                            time.sleep(delay)
+                        elif delay < -0.25:
+                            next_pace_ts = now
             else:
                 # Falls keine Soundkarte vorhanden: Echtzeit-Takt simulieren
+                next_pace_ts = None
                 time.sleep(CHUNK_SEC)
 
     def _check_transitions_locked(self):
