@@ -90,6 +90,20 @@ After installation:
 * Launch **Arena DJ Soundboard** directly from your desktop application menu (Audio & Video), or run `arena-dj` (`arena-dj --status`, `arena-dj --stop`).
 * Uploaded tracks and database settings are stored persistently in `~/.local/share/arena-dj-soundboard/`.
 
+### Build & Install as a Standalone macOS `.dmg` Package
+
+You can build a self-contained macOS `.dmg` disk image containing **Arena DJ Soundboard.app** with a native macOS menu bar launcher, embedded Python + NumPy, and bundled `ffmpeg`/`ffprobe`/`ffplay` (no Homebrew required on the target Mac):
+
+```bash
+./build_macos.sh 1.0.0
+open dist/Arena-DJ-Soundboard-1.0.0-arm64.dmg
+```
+
+After dragging **Arena DJ Soundboard.app** into **Applications**:
+* Launch it from Applications or Spotlight — a headphones icon appears in the top-right macOS menu bar and automatically opens `http://localhost:8080` in your browser.
+* Uploaded tracks, cue points, and database settings are stored persistently in `~/Library/Application Support/Arena DJ Soundboard/`.
+* Built-in GitHub 1-click updates continue to work without modifying the signed `.app` bundle.
+
 On first startup, the server initializes its SQLite database, prints the local URL, the protected Wi-Fi URL, a secret iPad magic link, and an initial 6-digit PIN:
 
 1. Open `http://localhost:8080` on the host computer.

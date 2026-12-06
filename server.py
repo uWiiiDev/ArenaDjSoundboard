@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import socket
 import sqlite3
 import struct
@@ -94,7 +95,8 @@ BASE_DIR = Path(__file__).resolve().parent
 def _resolve_data_dir() -> Path:
     """
     Nutzt im Entwicklungs-/Git-Ordner weiterhin ./data,
-    und bei einer System-/DEB-Installation (/usr/share/...) automatisch
+    bei einer macOS-.app-Installation ~/Library/Application Support/Arena DJ Soundboard,
+    und bei einer Linux System-/DEB-Installation (/usr/share/...) automatisch
     ~/.local/share/arena-dj-soundboard, damit Lieder & SQLite-Datenbank
     dauerhaft im Benutzerordner gespeichert bleiben.
     """
@@ -102,11 +104,18 @@ def _resolve_data_dir() -> Path:
     if env_dir:
         return Path(env_dir).expanduser().resolve()
 
+    in_macos_app = sys.platform == "darwin" and (
+        any(part.endswith(".app") for part in BASE_DIR.parts)
+        or str(BASE_DIR).startswith("/Applications/")
+    )
     if (
-        str(BASE_DIR).startswith(("/usr/", "/opt/"))
+        in_macos_app
+        or str(BASE_DIR).startswith(("/usr/", "/opt/"))
         or "app_override" in BASE_DIR.parts
         or not os.access(BASE_DIR, os.W_OK)
     ):
+        if sys.platform == "darwin":
+            return (Path.home() / "Library" / "Application Support" / "Arena DJ Soundboard").resolve()
         xdg_data = os.environ.get("XDG_DATA_HOME", "").strip()
         base_user = Path(xdg_data).expanduser() if xdg_data else (Path.home() / ".local" / "share")
         return (base_user / "arena-dj-soundboard").resolve()
@@ -922,8 +931,10 @@ def trim_track_silence_file(filepath: Path) -> tuple[bool, float, float]:
     return False, 0.0, 0.0
 
 
-SPOTDL_VENV_DIR = Path.home() / ".local" / "share" / "arena-dj-soundboard" / "spotdl-venv"
-YTDLP_STANDALONE_PATH = Path.home() / ".local" / "share" / "arena-dj-soundboard" / "bin" / "yt-dlp"
+_LEGACY_TOOL_BASE = Path.home() / ".local" / "share" / "arena-dj-soundboard"
+_TOOL_BASE = DATA_DIR if sys.platform == "darwin" else _LEGACY_TOOL_BASE
+SPOTDL_VENV_DIR = _TOOL_BASE / "spotdl-venv"
+YTDLP_STANDALONE_PATH = _TOOL_BASE / "bin" / "yt-dlp"
 SPOTDL_LOCK = threading.Lock()
 STATE_REVISION = 1
 
@@ -954,6 +965,9 @@ def find_ytdlp_command() -> list[str] | None:
     """Sucht nach yt-dlp (eigenes Standalone-Binary, Venv, ~/.local/bin oder System-PATH)."""
     if YTDLP_STANDALONE_PATH.is_file():
         return [sys.executable, str(YTDLP_STANDALONE_PATH)]
+    legacy_ytdlp = _LEGACY_TOOL_BASE / "bin" / "yt-dlp"
+    if legacy_ytdlp != YTDLP_STANDALONE_PATH and legacy_ytdlp.is_file():
+        return [sys.executable, str(legacy_ytdlp)]
     venv_ytdlp = SPOTDL_VENV_DIR / "bin" / "yt-dlp"
     if venv_ytdlp.is_file() and os.access(venv_ytdlp, os.X_OK):
         return [str(venv_ytdlp)]
@@ -3508,11 +3522,20 @@ def run_server(port: int = 8080):
     else:
         print("📌 Passwort / PIN:            Eigenes Passwort aktiv")
     print("=" * 72)
+    def _handle_sigterm(_signum, _frame):
+        raise KeyboardInterrupt()
+
+    signal.signal(signal.SIGTERM, _handle_sigterm)
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         if PLAYER_ENGINE:
             PLAYER_ENGINE.stop_immediate()
+        try:
+            server.server_close()
+        except Exception:
+            pass
         print("\nServer beendet.")
 
 
