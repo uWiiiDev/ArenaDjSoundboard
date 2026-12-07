@@ -458,7 +458,7 @@ namespace ArenaDJSoundboard
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = pythonBin;
             psi.Arguments = "\"" + serverScript + "\"";
-            psi.WorkingDirectory = Path.GetDirectoryName(serverScript);
+            psi.WorkingDirectory = _dataDir;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
             psi.RedirectStandardOutput = true;

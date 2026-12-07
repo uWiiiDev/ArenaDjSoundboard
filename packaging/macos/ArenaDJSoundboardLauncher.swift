@@ -355,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let proc = Process()
         proc.executableURL = pythonBin
         proc.arguments = [serverScript.path]
-        proc.currentDirectoryURL = serverScript.deletingLastPathComponent()
+        proc.currentDirectoryURL = dataDir
 
         var env = ProcessInfo.processInfo.environment
         env["PORT"] = String(port)

@@ -161,6 +161,29 @@ if not STATIC_DIR.exists() and os.access(BASE_DIR, os.W_OK):
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _ensure_valid_cwd() -> None:
+    """Heilt ein ungültiges oder in app_override liegendes Arbeitsverzeichnis (z. B. nach Update + os.execv)."""
+    override_dir = (DATA_DIR / "app_override").resolve()
+    needs_chdir = False
+    try:
+        cwd = Path(os.getcwd()).resolve()
+        if cwd == override_dir or override_dir in cwd.parents:
+            needs_chdir = True
+    except OSError:
+        needs_chdir = True
+
+    if needs_chdir:
+        for candidate in (DATA_DIR, BASE_DIR):
+            try:
+                os.chdir(candidate)
+                break
+            except OSError:
+                continue
+
+
+_ensure_valid_cwd()
+
+
 def get_local_ip() -> str:
     """Ermittelt die lokale WLAN/LAN-IP-Adresse für den Zugriff vom iPad/Handy."""
     try:
@@ -408,6 +431,7 @@ def perform_github_update() -> dict:
 
             override_dir = DATA_DIR / "app_override"
             staging_dir = DATA_DIR / "app_override_staging"
+            backup_dir = DATA_DIR / "app_override_old"
             if staging_dir.exists():
                 shutil.rmtree(staging_dir)
             staging_dir.mkdir(parents=True, exist_ok=True)
@@ -442,9 +466,33 @@ def perform_github_update() -> dict:
                 json.dumps(new_build_info, indent=2), encoding="utf-8"
             )
 
+            # Arbeitsverzeichnis aus app_override herausbewegen, damit das alte Verzeichnis
+            # weder unter macOS/Linux als gelöschtes CWD hängen bleibt noch unter Windows gesperrt ist.
+            try:
+                os.chdir(DATA_DIR)
+            except OSError:
+                pass
+
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
+            moved_old = False
             if override_dir.exists():
-                shutil.rmtree(override_dir)
-            staging_dir.rename(override_dir)
+                try:
+                    override_dir.rename(backup_dir)
+                    moved_old = True
+                except OSError:
+                    shutil.rmtree(override_dir)
+            try:
+                staging_dir.rename(override_dir)
+            except Exception:
+                if moved_old and backup_dir.exists() and not override_dir.exists():
+                    try:
+                        backup_dir.rename(override_dir)
+                    except OSError:
+                        pass
+                raise
+            if backup_dir.exists():
+                shutil.rmtree(backup_dir, ignore_errors=True)
 
             return {
                 "ok": True,
@@ -1819,6 +1867,10 @@ PLAYER_ENGINE: ServerAudioEngine | None = None
 
 class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("directory", str(STATIC_DIR))
+        super().__init__(*args, **kwargs)
 
     def log_message(self, format, *args):
         # Ruhiges Logging für saubere Konsole
@@ -3482,7 +3534,7 @@ class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
 
         if result.get("ok") and result.get("restarting"):
             server_ref = self.server
-            target_script = result.get("exec_script") or sys.argv[0]
+            target_script = str(Path(result.get("exec_script") or sys.argv[0]).resolve())
 
             def _restart_process():
                 time.sleep(0.45)
@@ -3495,11 +3547,18 @@ class ArenaDJRequestHandler(SimpleHTTPRequestHandler):
                     server_ref.server_close()
                 except Exception:
                     pass
+                _ensure_valid_cwd()
+                try:
+                    sys.stdout.flush()
+                    sys.stderr.flush()
+                except Exception:
+                    pass
                 if sys.platform == "win32":
                     if os.environ.get("ARENA_DJ_MANAGED_RESTART") == "1":
                         os._exit(42)
                     subprocess.Popen(
                         [sys.executable, target_script, *sys.argv[1:]],
+                        cwd=str(DATA_DIR),
                         **_WIN_SUBPROC_KWARGS,
                     )
                     os._exit(0)
